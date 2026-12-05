@@ -13,7 +13,19 @@ const MAX_MSG = 512 * 1024;     // tamaño máximo de un mensaje
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 const rooms = new Map();        // código -> sala
-const byNick = new Map();       // nick en minúsculas -> jugadores conectados con ese nick (para amigos)
+const byNick = new Map();
+const claims = new Map();      // nick en minúsculas -> id del móvil que lo tiene (nicks únicos)
+const didNick = new Map();     // id del móvil -> nick que tiene reservado
+// Devuelve true si el nick está libre para este móvil (y lo reserva).
+function claimNick(did, nick) {
+  if (!did) return true;
+  const k = nick.toLowerCase(), cur = claims.get(k);
+  if (cur && cur !== did) return false;
+  const old = didNick.get(did);
+  if (old && old !== k) claims.delete(old);
+  claims.set(k, did); didNick.set(did, k);
+  return true;
+}       // nick en minúsculas -> jugadores conectados con ese nick (para amigos)
 let nextId = 1;
 
 /* ---------------- WebSocket mínimo ---------------- */
@@ -122,7 +134,7 @@ function onMessage(c, text) {
   switch (m.t) {
     case 'hello': {
       if (r) leaveRoom(c);
-      setNick(c, clean(m.nick, 14) || 'Jugador');
+      { const nk = clean(m.nick, 14) || 'Jugador'; if (!claimNick(clean(m.did, 40), nk)) return send(c, { t: 'nickTaken', nick: nk }); setNick(c, nk); }
       c.look = m.look && typeof m.look === 'object' ? { h: +m.look.h || 0, s: +m.look.s || 0, a: m.look.a && typeof m.look.a === 'object' ? { hat: clean(m.look.a.hat, 20) || null, face: clean(m.look.a.face, 20) || null } : { hat: null, face: null } } : { h: 0, s: 0, a: { hat: null, face: null } };
       c.lv = Math.max(1, Math.min(10, +m.lv || 1));
       c.plv = Math.max(1, Math.min(999, +m.plv || 1));
@@ -161,10 +173,13 @@ function onMessage(c, text) {
     case 'leave':
       leaveRoom(c);
       return;
-    case 'reg':
-      setNick(c, clean(m.nick, 14) || 'Jugador');
+    case 'reg': {
+      const nk = clean(m.nick, 14) || 'Jugador';
+      if (!claimNick(clean(m.did, 40), nk)) { send(c, { t: 'nickTaken', nick: nk }); return; }
+      setNick(c, nk);
       send(c, { t: 'regok' });
       return;
+    }
     case 'fq': {           // estado de la lista de amigos
       const L = Array.isArray(m.n) ? m.n.slice(0, 60) : [];
       send(c, { t: 'fs', l: L.map(x => {
