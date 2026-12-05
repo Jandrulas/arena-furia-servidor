@@ -126,7 +126,7 @@ function onMessage(c, text) {
       c.look = m.look && typeof m.look === 'object' ? { h: +m.look.h || 0, s: +m.look.s || 0, a: m.look.a && typeof m.look.a === 'object' ? { hat: clean(m.look.a.hat, 20) || null, face: clean(m.look.a.face, 20) || null } : { hat: null, face: null } } : { h: 0, s: 0, a: { hat: null, face: null } };
       c.lv = Math.max(1, Math.min(10, +m.lv || 1));
       c.plv = Math.max(1, Math.min(999, +m.plv || 1));
-      const mode = m.mode === 'dm' ? 'dm' : 'br';
+      const mode = ['dm', 'ctf'].includes(m.mode) ? m.mode : 'br';
       if (m.kind === 'code') {
         const room = rooms.get(clean(m.code, 8).toUpperCase());
         if (!room) return send(c, { t: 'err', msg: 'No existe ninguna sala con ese código.' });
