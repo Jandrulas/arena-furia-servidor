@@ -208,7 +208,7 @@ function drop(c) {
 const server = http.createServer((req, res) => {
   let players = 0; for (const r of rooms.values()) players += r.clients.length;
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end('Arena Furia: servidor online funcionando. Salas: ' + rooms.size + ' · Jugadores: ' + players + '\n');
+  res.end('Arena Furia: servidor online funcionando. Salas: ' + rooms.size + ' · Jugadores en salas: ' + players + ' · Conectados: ' + clients.size + ' · Con nick: ' + byNick.size + '\n');
 });
 server.on('upgrade', (req, sock) => {
   const key = req.headers['sec-websocket-key'];
