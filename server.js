@@ -68,7 +68,7 @@ function createRoom(mode, pub) {
 }
 const playerInfo = c => ({ id: c.id, nick: c.nick, look: c.look, lv: c.lv, plv: c.plv });
 function lobby(r) {
-  const msg = JSON.stringify({ t: 'lobby', code: r.code, pub: r.pub, mode: r.mode, host: r.host && r.host.id, players: r.clients.map(playerInfo) });
+  const msg = JSON.stringify({ t: 'lobby', code: r.code, pub: r.pub, mode: r.mode, host: r.host && r.host.id, cfg: r.cfg || null, players: r.clients.map(playerInfo) });
   r.clients.forEach(c => sendRaw(c, msg));
 }
 function join(c, r) {
@@ -139,6 +139,12 @@ function onMessage(c, text) {
       for (const x of rooms.values()) if (x.pub && !x.started && x.mode === mode && x.clients.length < MAX_PLAYERS) { room = x; break; }
       return join(c, room || createRoom(mode, true));
     }
+    case 'cfg':            // ajustes de la partida personalizada (mapa y bots), solo el anfitrión
+      if (r && r.host === c && !r.started) {
+        r.cfg = { map: clean(m.map, 20) || 'random', bots: m.bots !== false };
+        lobby(r);
+      }
+      return;
     case 'start':
       if (r && r.host === c && !r.started) {
         r.started = true;
