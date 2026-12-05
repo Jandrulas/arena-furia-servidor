@@ -13,6 +13,7 @@ const MAX_MSG = 512 * 1024;     // tamaño máximo de un mensaje
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 const rooms = new Map();        // código -> sala
+const byNick = new Map();       // nick en minúsculas -> jugadores conectados con ese nick (para amigos)
 let nextId = 1;
 
 /* ---------------- WebSocket mínimo ---------------- */
@@ -105,6 +106,12 @@ function leaveRoom(c) {
   } else if (r.started && r.host) send(r.host, { t: 'left', id: c.id });
   if (!r.started) lobby(r);
 }
+function setNick(c, n) {
+  if (c.reg) { const o = byNick.get(c.nick.toLowerCase()); if (o) { o.delete(c); if (!o.size) byNick.delete(c.nick.toLowerCase()); } }
+  c.nick = n; c.reg = true;
+  const k = n.toLowerCase(); if (!byNick.has(k)) byNick.set(k, new Set()); byNick.get(k).add(c);
+}
+function unNick(c) { if (!c.reg) return; const o = byNick.get(c.nick.toLowerCase()); if (o) { o.delete(c); if (!o.size) byNick.delete(c.nick.toLowerCase()); } c.reg = false; }
 const clean = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u001f<>]/g, '').slice(0, n);
 
 function onMessage(c, text) {
@@ -115,7 +122,7 @@ function onMessage(c, text) {
   switch (m.t) {
     case 'hello': {
       if (r) leaveRoom(c);
-      c.nick = clean(m.nick, 14) || 'Jugador';
+      setNick(c, clean(m.nick, 14) || 'Jugador');
       c.look = m.look && typeof m.look === 'object' ? { h: +m.look.h || 0, s: +m.look.s || 0, a: m.look.a && typeof m.look.a === 'object' ? { hat: clean(m.look.a.hat, 20) || null, face: clean(m.look.a.face, 20) || null } : { hat: null, face: null } } : { h: 0, s: 0, a: { hat: null, face: null } };
       c.lv = Math.max(1, Math.min(10, +m.lv || 1));
       c.plv = Math.max(1, Math.min(999, +m.plv || 1));
@@ -148,6 +155,39 @@ function onMessage(c, text) {
     case 'leave':
       leaveRoom(c);
       return;
+    case 'reg':
+      setNick(c, clean(m.nick, 14) || 'Jugador');
+      send(c, { t: 'regok' });
+      return;
+    case 'fq': {           // estado de la lista de amigos
+      const L = Array.isArray(m.n) ? m.n.slice(0, 60) : [];
+      send(c, { t: 'fs', l: L.map(x => {
+        const n = clean(x, 14), set = byNick.get(n.toLowerCase());
+        let st = 0, code = null;
+        if (set) for (const y of set) {
+          if (y === c) continue;
+          st = Math.max(st, 1);
+          if (y.room) { if (y.room.started) st = Math.max(st, 3); else if (st < 3) { st = 2; code = y.room.code; } }
+        }
+        return { n, s: st, c: st === 2 ? code : null };
+      }) });
+      return;
+    }
+    case 'inv': {          // invitar a un amigo a mi sala
+      if (!r || r.started) return send(c, { t: 'invr', ok: false, msg: 'Primero entra en una sala.' });
+      if (Date.now() - (c.invT || 0) < 1200) return;
+      c.invT = Date.now();
+      const to = clean(m.to, 14), set = byNick.get(to.toLowerCase());
+      let n = 0;
+      if (set) for (const y of set) if (y !== c) { send(y, { t: 'invited', from: c.nick, code: r.code, mode: r.mode }); n++; }
+      send(c, { t: 'invr', ok: n > 0, to, msg: n ? '' : to + ' no está conectado ahora mismo.' });
+      return;
+    }
+    case 'fadd': {         // avisar a alguien de que le he añadido
+      const set = byNick.get(clean(m.to, 14).toLowerCase());
+      if (set) for (const y of set) if (y !== c) send(y, { t: 'fadded', from: c.nick });
+      return;
+    }
     case 'ping':
       send(c, { t: 'pong', at: m.at });
       return;
@@ -160,6 +200,7 @@ function drop(c) {
   if (!c.open) return;
   c.open = false;
   clients.delete(c);
+  unNick(c);
   leaveRoom(c);
   try { c.sock.end(frame(8, Buffer.alloc(0))); } catch (e) {}
   try { c.sock.destroy(); } catch (e) {}
